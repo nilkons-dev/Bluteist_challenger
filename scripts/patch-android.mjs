@@ -42,6 +42,7 @@ fs.writeFileSync(path.join(res, 'values/oneday_colors.xml'),
 
 // 3) Icons (remove same-name files with other extensions to avoid duplicate resources)
 const iconSrc = path.join(root, 'resources/android');
+if (!fs.existsSync(iconSrc)) throw new Error('resources/android is missing from the repository (check .gitignore / upload)');
 let iconCount = 0;
 for (const dir of fs.readdirSync(iconSrc)) {
   const destDir = path.join(res, dir);
