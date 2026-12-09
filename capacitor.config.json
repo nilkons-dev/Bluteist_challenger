@@ -1,0 +1,15 @@
+{
+  "appId": "com.oneday.habits",
+  "appName": "ONE DAY",
+  "webDir": "www",
+  "backgroundColor": "#060911",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_oneday",
+      "iconColor": "#C9A84C"
+    }
+  }
+}

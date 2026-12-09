@@ -1,0 +1,75 @@
+// Run after `npx cap add android`: permissions, icons, splash colour, orientation.
+// Every step is defensive: a missing optional piece logs a warning instead of failing.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = process.cwd();
+const main = path.join(root, 'android/app/src/main');
+const res = path.join(main, 'res');
+const manifestPath = path.join(main, 'AndroidManifest.xml');
+if (!fs.existsSync(manifestPath)) throw new Error('android project not found — run "npx cap add android" first');
+
+const log = (m) => console.log('[patch]', m);
+
+// 1) Manifest -----------------------------------------------------------
+let m = fs.readFileSync(manifestPath, 'utf8');
+const perms = [
+  'android.permission.POST_NOTIFICATIONS',
+  'android.permission.SCHEDULE_EXACT_ALARM',
+  'android.permission.USE_EXACT_ALARM',
+  'android.permission.RECEIVE_BOOT_COMPLETED',
+  'android.permission.VIBRATE'
+];
+let add = '';
+for (const p of perms) if (!m.includes(`"${p}"`)) add += `    <uses-permission android:name="${p}" />\n`;
+if (add) m = m.replace('</manifest>', add + '</manifest>');
+
+const actIdx = m.indexOf('<activity');
+if (actIdx === -1) throw new Error('<activity> not found in manifest');
+const actEnd = m.indexOf('>', actIdx);
+let actTag = m.slice(actIdx, actEnd);
+let extra = '';
+if (!actTag.includes('android:screenOrientation')) extra += ' android:screenOrientation="portrait"';
+if (!actTag.includes('android:windowSoftInputMode')) extra += ' android:windowSoftInputMode="adjustResize"';
+if (extra) m = m.slice(0, actIdx) + '<activity' + extra + m.slice(actIdx + '<activity'.length);
+fs.writeFileSync(manifestPath, m);
+log('manifest patched');
+
+// 2) Colours ------------------------------------------------------------
+fs.mkdirSync(path.join(res, 'values'), { recursive: true });
+fs.writeFileSync(path.join(res, 'values/oneday_colors.xml'),
+  '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="oneday_bg">#060911</color>\n</resources>\n');
+
+// 3) Icons (remove same-name files with other extensions to avoid duplicate resources)
+const iconSrc = path.join(root, 'resources/android');
+let iconCount = 0;
+for (const dir of fs.readdirSync(iconSrc)) {
+  const destDir = path.join(res, dir);
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const f of fs.readdirSync(path.join(iconSrc, dir))) {
+    const base = path.parse(f).name;
+    for (const existing of fs.readdirSync(destDir)) {
+      if (path.parse(existing).name === base) fs.rmSync(path.join(destDir, existing), { force: true });
+    }
+    fs.copyFileSync(path.join(iconSrc, dir, f), path.join(destDir, f));
+    iconCount++;
+  }
+}
+const adaptive = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/oneday_bg"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n';
+fs.mkdirSync(path.join(res, 'mipmap-anydpi-v26'), { recursive: true });
+fs.writeFileSync(path.join(res, 'mipmap-anydpi-v26/ic_launcher.xml'), adaptive);
+fs.writeFileSync(path.join(res, 'mipmap-anydpi-v26/ic_launcher_round.xml'), adaptive);
+log(`icons copied: ${iconCount}`);
+
+// 4) Splash: dark background instead of the default white/blue image
+const stylesPath = path.join(res, 'values/styles.xml');
+if (fs.existsSync(stylesPath)) {
+  let s = fs.readFileSync(stylesPath, 'utf8');
+  s = s.replace(/@drawable\/splash\b/g, '@color/oneday_bg');
+  const re = /(<style\s+name="AppTheme\.NoActionBarLaunch"\s+parent="Theme\.SplashScreen"\s*>)/;
+  if (re.test(s) && !s.includes('windowSplashScreenBackground')) {
+    s = s.replace(re, '$1\n        <item name="windowSplashScreenBackground">@color/oneday_bg</item>');
+  }
+  fs.writeFileSync(stylesPath, s);
+  log('splash theme patched');
+} else log('WARNING: styles.xml not found, splash left as default');
