@@ -2139,6 +2139,28 @@ body.text-lg .nv2-textarea { font-size: 20px; }
 body.text-lg .hero-clock { font-size: 30px; }
 body.text-lg .hero-greeting { font-size: 13px; }
 
+.steps-card{background:var(--ink2);border:1px solid var(--border2);border-radius:var(--r2);padding:16px 18px;margin-bottom:14px}
+.steps-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.steps-title{font-family:'Plus Jakarta Sans',sans-serif;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text2);font-weight:700}
+.steps-goal{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text3)}
+.steps-num{font-family:'Plus Jakarta Sans',sans-serif;font-size:34px;font-weight:800;color:var(--gold);line-height:1}
+.steps-of{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text3);margin-left:8px}
+.steps-bar{height:6px;border-radius:99px;background:var(--ink3);overflow:hidden;margin:14px 0 10px}
+.steps-bar>i{display:block;height:100%;background:var(--gold);border-radius:99px;transition:width .6s ease}
+.steps-stats{display:flex;gap:16px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text2)}
+.steps-chips{display:flex;gap:8px;margin-top:14px}
+.steps-chip{flex:1;padding:8px 0;border-radius:10px;border:1px solid var(--border2);background:var(--ink3);color:var(--text2);font-family:'Plus Jakarta Sans',sans-serif;font-size:12px;font-weight:600;cursor:pointer}
+.steps-chip.on{border-color:var(--gold);color:var(--gold)}
+.steps-note{font-family:'Plus Jakarta Sans',sans-serif;font-size:12px;color:var(--text3);line-height:1.5}
+.steps-btn{margin-top:12px;width:100%;padding:12px;border-radius:12px;border:1px solid var(--gold);background:transparent;color:var(--gold);font-family:'Plus Jakarta Sans',sans-serif;font-size:13px;font-weight:700;cursor:pointer}
+.sthist{display:flex;gap:8px;align-items:flex-end;height:140px}
+.sthist-col{flex:1;display:flex;flex-direction:column;align-items:center;height:100%}
+.sthist-val{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text3);margin-bottom:4px}
+.sthist-track{flex:1;width:100%;display:flex;align-items:flex-end;background:var(--ink3);border-radius:8px;overflow:hidden}
+.sthist-bar{width:100%;min-height:2px;background:var(--text3);border-radius:8px 8px 0 0;transition:height .6s ease}
+.sthist-bar.hit{background:var(--gold)}
+.sthist-day{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text3);margin-top:6px}
+
 /* ═══ PRO POLISH (Android) ═══ */
 *{-webkit-tap-highlight-color:transparent}
 html,body{overscroll-behavior:none;-webkit-text-size-adjust:100%}
@@ -2363,6 +2385,11 @@ button,.nav-item,.task-row,label{touch-action:manipulation}
         </button>
       </div>
 
+      <div class="steps-card" id="stepsCard" style="display:none">
+        <div class="steps-head"><span class="steps-title">Steps today</span><span class="steps-goal" id="stepsGoalLbl"></span></div>
+        <div id="stepsBody"></div>
+      </div>
+
       <div class="tasks-card">
         <div class="tasks-card-head">
           <div class="tch-title">Mission Log</div>
@@ -2464,6 +2491,11 @@ button,.nav-item,.task-row,label{touch-action:manipulation}
         <button class="crt-btn" id="crt30" onclick="setChartRange(30)">30 Days</button>
       </div>
       <div class="chart-card"><canvas id="weekCanvas" height="170"></canvas></div>
+
+      <div id="stepsHistorySec" style="display:none">
+        <div class="section-head"><span class="sh-label">Steps — Last 7 Days</span><div class="sh-line"></div></div>
+        <div class="chart-card"><div class="sthist" id="stepsHistory"></div><div class="steps-note" style="margin-top:10px">Real counts from your phone’s step sensor. Counting began when tracking was enabled.</div></div>
+      </div>
 
       <div class="section-head"><span class="sh-label">Best Day of Week</span><div class="sh-line"></div></div>
       <div class="chart-card" style="padding:14px 16px 16px">
@@ -3120,6 +3152,103 @@ function boot() {
 /* save() defined below as debounced version */
 
 /* ══════════════════════════════════════════════
+   STEP COUNTER — real data from the phone's hardware step sensor
+══════════════════════════════════════════════ */
+const STEP_GOAL_KEY = 'od2_stepgoal';
+let _stepState = { available: null, granted: false, today: 0, history: [] };
+
+function getStepGoal() { const n = parseInt(localStorage.getItem(STEP_GOAL_KEY), 10); return n > 0 ? n : 10000; }
+function setStepGoal(n) { localStorage.setItem(STEP_GOAL_KEY, String(n)); renderSteps(); renderStepsHistory(); autoStepTask(); }
+function stepKey(d) { const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+function fmtNum(n) { return Number(n || 0).toLocaleString('en-US'); }
+
+async function refreshSteps() {
+  if (!isNativeApp() || !NB().steps) return;
+  try {
+    const r = await NB().steps.read();
+    _stepState = { available: r.available !== false, granted: !!r.granted, today: Number(r.today) || 0, history: Array.isArray(r.history) ? r.history : [] };
+  } catch (e) {
+    _stepState.available = false;
+  }
+  renderSteps(); renderStepsHistory(); autoStepTask();
+}
+
+async function stepsEnable() {
+  try {
+    const ok = await NB().steps.request();
+    if (!ok) toast('⚠ Allow "Physical activity" in Android Settings › Apps › ONE DAY');
+  } catch (e) { toast('⚠ Could not request permission'); }
+  refreshSteps();
+}
+
+function renderSteps() {
+  const card = document.getElementById('stepsCard'), body = document.getElementById('stepsBody');
+  if (!card || !body) return;
+  if (!isNativeApp() || _stepState.available === null) { card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  const goalLbl = document.getElementById('stepsGoalLbl');
+  if (_stepState.available === false) {
+    if (goalLbl) goalLbl.textContent = '';
+    body.innerHTML = '<div class="steps-note">This phone has no step sensor, so step tracking is not available.</div>';
+    return;
+  }
+  if (!_stepState.granted) {
+    if (goalLbl) goalLbl.textContent = '';
+    body.innerHTML = '<div class="steps-note">Count your real steps with the phone\u2019s built-in step sensor. Counting starts the moment you allow it.</div><button class="steps-btn" onclick="stepsEnable()">Enable step tracking</button>';
+    return;
+  }
+  const goal = getStepGoal(), n = _stepState.today;
+  const pct = Math.min(100, Math.round(n / goal * 100));
+  const km = (n * 0.762 / 1000).toFixed(2), kcal = Math.round(n * 0.04);
+  if (goalLbl) goalLbl.textContent = 'Goal ' + fmtNum(goal);
+  const chips = [6000, 8000, 10000, 12000].map(g =>
+    `<button class="steps-chip${g === goal ? ' on' : ''}" onclick="setStepGoal(${g})">${g / 1000}K</button>`).join('');
+  body.innerHTML = `
+    <div class="steps-main"><span class="steps-num">${fmtNum(n)}</span><span class="steps-of">/ ${fmtNum(goal)} steps</span></div>
+    <div class="steps-bar"><i style="width:${pct}%"></i></div>
+    <div class="steps-stats"><span>≈ ${km} km</span><span>≈ ${fmtNum(kcal)} kcal</span><span>${pct}%</span></div>
+    <div class="steps-chips">${chips}</div>`;
+}
+
+function renderStepsHistory() {
+  const sec = document.getElementById('stepsHistorySec'), wrap = document.getElementById('stepsHistory');
+  if (!sec || !wrap) return;
+  if (!isNativeApp() || !_stepState.granted) { sec.style.display = 'none'; return; }
+  sec.style.display = 'block';
+  const map = {}; _stepState.history.forEach(h => { map[h.day] = Number(h.steps) || 0; });
+  const todayK = stepKey(new Date()), goal = getStepGoal(), days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const k = stepKey(d);
+    days.push({ n: k === todayK ? _stepState.today : (map[k] || 0), label: d.toLocaleDateString('en-US', { weekday: 'short' }) });
+  }
+  const max = Math.max(goal, ...days.map(x => x.n), 1);
+  wrap.innerHTML = days.map(x => `
+    <div class="sthist-col">
+      <div class="sthist-val">${x.n >= 1000 ? (x.n / 1000).toFixed(1) + 'k' : x.n}</div>
+      <div class="sthist-track"><div class="sthist-bar${x.n >= goal ? ' hit' : ''}" style="height:${Math.round(x.n / max * 100)}%"></div></div>
+      <div class="sthist-day">${x.label}</div>
+    </div>`).join('');
+}
+
+/* Tick the "steps" task once the real step goal is reached (never un-ticks, once per day) */
+function autoStepTask() {
+  try {
+    if (!_stepState.granted || offset !== 0) return;
+    if (_stepState.today < getStepGoal()) return;
+    const t = tasks.find(x => /step/i.test(x.name));
+    if (!t) return;
+    const autoKey = 'od2_stepauto_' + dk(today());
+    if (localStorage.getItem(autoKey)) return;
+    localStorage.setItem(autoKey, '1');
+    const d = data[dk(today())];
+    if (d && d[t.id]) return;
+    toggle(t.id);
+    toast('🚶 Step goal reached — task completed!');
+  } catch(e) {}
+}
+
+/* ══════════════════════════════════════════════
    ANDROID GLUE — files, sharing, back button, resume
 ══════════════════════════════════════════════ */
 function saveFile(name, text, mime) {
@@ -3172,12 +3301,14 @@ window.addEventListener('oneday:resume', () => {
     const k = dk(today());
     if (k !== _lastDayKey) { _lastDayKey = k; offset = 0; renderAll(); }
     scheduleNotifs();
+    if (isNativeApp()) refreshSteps();
     if (typeof updateClock === 'function') updateClock();
   } catch(e) {}
 });
 
 window.addEventListener('load', () => {
   boot();
+  if (isNativeApp()) { setTimeout(refreshSteps, 2500); setInterval(() => { if (!document.hidden) refreshSteps(); }, 30000); }
   setTimeout(() => {
     document.getElementById('splash').classList.add('exit');
     document.getElementById('app').classList.add('show');

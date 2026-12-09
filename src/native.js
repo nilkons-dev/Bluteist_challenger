@@ -1,6 +1,6 @@
 // Native bridge: exposes window.NativeBridge to the web app.
 // Every call is wrapped so a plugin problem can never break the app itself.
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -8,6 +8,7 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 
 const isNative = Capacitor.isNativePlatform();
+const StepCounter = registerPlugin('StepCounter');
 const CHANNEL_ID = 'oneday_reminders';
 
 const THEME_BARS = {
@@ -54,6 +55,12 @@ const NativeBridge = {
 
   async shareText(title, text) {
     await Share.share({ title, text, dialogTitle: 'Share challenge' });
+  },
+
+  steps: {
+    async hasPermission() { const r = await StepCounter.hasPermission(); return !!r.granted; },
+    async request() { const r = await StepCounter.askPermission(); return !!r.granted; },
+    async read() { return await StepCounter.read(); }
   },
 
   setTheme(t) {

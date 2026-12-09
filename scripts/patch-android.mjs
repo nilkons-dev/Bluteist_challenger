@@ -18,10 +18,12 @@ const perms = [
   'android.permission.SCHEDULE_EXACT_ALARM',
   'android.permission.USE_EXACT_ALARM',
   'android.permission.RECEIVE_BOOT_COMPLETED',
-  'android.permission.VIBRATE'
+  'android.permission.VIBRATE',
+  'android.permission.ACTIVITY_RECOGNITION'
 ];
 let add = '';
 for (const p of perms) if (!m.includes(`"${p}"`)) add += `    <uses-permission android:name="${p}" />\n`;
+if (!m.includes('sensor.stepcounter')) add += '    <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />\n';
 if (add) m = m.replace('</manifest>', add + '</manifest>');
 
 const actIdx = m.indexOf('<activity');
@@ -74,3 +76,27 @@ if (fs.existsSync(stylesPath)) {
   fs.writeFileSync(stylesPath, s);
   log('splash theme patched');
 } else log('WARNING: styles.xml not found, splash left as default');
+
+// 5) Native step-counter plugin (real hardware step sensor) ---------------
+const cfg = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8'));
+const pkg = cfg.appId;
+const javaSrc = path.join(root, 'native/android/java');
+if (!fs.existsSync(javaSrc)) throw new Error('native/android/java is missing from the repository');
+const javaDir = path.join(main, 'java', ...pkg.split('.'));
+fs.mkdirSync(javaDir, { recursive: true });
+let javaCount = 0;
+for (const f of fs.readdirSync(javaSrc)) {
+  const body = fs.readFileSync(path.join(javaSrc, f), 'utf8').split('__PKG__').join(pkg);
+  fs.writeFileSync(path.join(javaDir, f), body);
+  javaCount++;
+}
+log(`java files written: ${javaCount} (package ${pkg})`);
+
+const gradlePath = path.join(root, 'android/app/build.gradle');
+let g = fs.readFileSync(gradlePath, 'utf8');
+if (!g.includes('androidx.work:work-runtime')) {
+  if (!/dependencies\s*\{/.test(g)) throw new Error('dependencies block not found in app/build.gradle');
+  g = g.replace(/dependencies\s*\{/, 'dependencies {\n    implementation "androidx.work:work-runtime:2.9.1"');
+  fs.writeFileSync(gradlePath, g);
+}
+log('gradle dependency added (WorkManager)');
